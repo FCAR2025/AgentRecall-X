@@ -29,12 +29,28 @@ export function sanitizeProject(project: string): string {
 /**
  * Check that `resolved` is strictly inside `root` (rejects prefix matches like
  * "/foo/bar" being inside "/foo/ba"). Throws if not.
+ *
+ * Exported so callers outside this module (e.g. the CLI's `--claude-memory-dir`
+ * flag) can confine a caller-supplied path to an allow-list of roots instead of
+ * rolling their own containment check.
  */
-function assertInsideRoot(resolved: string, root: string, project: string): void {
+export function assertInsideRoot(resolved: string, root: string, project: string): void {
   const rootWithSep = root.endsWith(path.sep) ? root : root + path.sep;
   if (!resolved.startsWith(rootWithSep) && resolved !== root) {
     throw new Error(`Invalid project name (path escape): ${project}`);
   }
+}
+
+/**
+ * Compute the workspace slug used for `~/.claude/projects/<slug>` paths:
+ * resolve the given path (or CLAUDE_PROJECT_DIR / cwd) to an absolute path and
+ * replace path separators with dashes (e.g. "/home/info" -> "-home-info").
+ *
+ * Shared by the CLI's sync-memory writer and the transcript reader so both
+ * derive the exact same slug from the exact same fallback chain.
+ */
+export function slugifyWorkspace(p?: string): string {
+  return path.resolve(p ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()).replace(/\//g, "-");
 }
 
 /**

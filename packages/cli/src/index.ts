@@ -1983,12 +1983,30 @@ ${correctionCount === 0 ? "\n  Warning: No corrections captured yet. Use the too
       const sanitizedProj = core.sanitizeProject(resolvedSync);
 
       if (customMemDir) {
-        memDir = customMemDir;
+        // Confine a caller-supplied --claude-memory-dir to an allow-list of
+        // roots so a ".." or absolute path can't write outside them.
+        const resolvedCustomMemDir = path.resolve(customMemDir);
+        const allowedMemDirRoots = [
+          path.join(os.homedir(), ".claude"),
+          path.join(os.homedir(), ".agent-recall"),
+        ];
+        const isConfined = allowedMemDirRoots.some((root) => {
+          try {
+            core.assertInsideRoot(resolvedCustomMemDir, root, customMemDir);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+        if (!isConfined) {
+          throw new Error(
+            `--claude-memory-dir must resolve inside ~/.claude or ~/.agent-recall (got: ${customMemDir})`
+          );
+        }
+        memDir = resolvedCustomMemDir;
         syncFileName = `ar_sync_${sanitizedProj.toLowerCase()}.md`;
       } else {
-        const workspacePath = customWorkspace ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-        const absoluteWorkspace = path.resolve(workspacePath);
-        const slug = absoluteWorkspace.replace(/\//g, "-");
+        const slug = core.slugifyWorkspace(customWorkspace);
         memDir = path.join(os.homedir(), ".claude", "projects", slug, "memory");
         if (fs.existsSync(memDir)) {
           syncFileName = `ar_sync_${sanitizedProj.toLowerCase()}.md`;
@@ -2003,8 +2021,13 @@ ${correctionCount === 0 ? "\n  Warning: No corrections captured yet. Use the too
       const tempName = `.ar_sync_tmp.${process.pid}.${randomBytes(4).toString("hex")}`;
       const tempPath = path.join(memDir, tempName);
       const syncPath = path.join(memDir, syncFileName);
-      fs.writeFileSync(tempPath, syncContent, "utf-8");
-      fs.renameSync(tempPath, syncPath);
+      try {
+        fs.writeFileSync(tempPath, syncContent, "utf-8");
+        fs.renameSync(tempPath, syncPath);
+      } catch (err) {
+        try { fs.unlinkSync(tempPath); } catch { /* best-effort cleanup */ }
+        throw err;
+      }
 
       // If we are writing to the fallback dir, write a duplicate to ar_sync file as well
       if (syncFileName === "SYNC.md") {

@@ -168,7 +168,17 @@ export { classifyStore, classifyPath, isPersonalProject, PERSONAL_STORES } from 
 export type { Tier } from "./storage/classification.js";
 
 // Storage
-export { journalDir, journalDirs, palaceDir, roomDir, sanitizeSlug, sanitizeProject, archiveRawDir } from "./storage/paths.js";
+export {
+  journalDir,
+  journalDirs,
+  palaceDir,
+  roomDir,
+  sanitizeSlug,
+  sanitizeProject,
+  archiveRawDir,
+  assertInsideRoot,
+  slugifyWorkspace,
+} from "./storage/paths.js";
 export { ensureDir, todayISO, readJsonSafe, writeJsonAtomic } from "./storage/fs-utils.js";
 
 // Storage — archive tier (Wave 2, lossless verbatim floor; local-only)
