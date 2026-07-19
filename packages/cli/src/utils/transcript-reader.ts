@@ -13,6 +13,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
+import { slugifyWorkspace } from "agent-recall-core";
 
 export interface SessionInfo {
   /** Absolute path to the .jsonl file */
@@ -240,13 +241,11 @@ export function readTranscriptByPath(filePath: string): TranscriptByPath | null 
  * Locate and parse all Claude Code sessions modified today.
  *
  * @param claudeDir  Directory containing the .jsonl files.
- *                   Defaults to ~/.claude/projects/-Users-{username}
+ *                   Defaults to ~/.claude/projects/{slug}
  */
 export function readTodaySessions(claudeDir?: string): SessionInfo[] {
-  const username = os.userInfo().username;
-  const dir =
-    claudeDir ??
-    path.join(os.homedir(), ".claude", "projects", `-Users-${username}`);
+  const slug = slugifyWorkspace();
+  const dir = claudeDir ?? path.join(os.homedir(), ".claude", "projects", slug);
 
   if (!fs.existsSync(dir)) return [];
 

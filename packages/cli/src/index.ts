@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
+import { randomBytes } from "node:crypto";
 import { VERSION, setRoot } from "agent-recall-core";
 import type { Importance, WalkDepth } from "agent-recall-core";
 import { detectCorrection } from "./utils/correction-detector.js";
@@ -1975,21 +1976,68 @@ ${correctionCount === 0 ? "\n  Warning: No corrections captured yet. Use the too
 
       const syncContent = syncLines.join("\n");
 
-      // Write to Claude's memory directory
-      const memDir = path.join(os.homedir(), ".claude", "projects", `-Users-${os.userInfo().username}`, "memory");
-      const arRoot = path.join(os.homedir(), ".agent-recall");
-      if (fs.existsSync(memDir)) {
-        const syncPath = path.join(memDir, `ar_sync_${resolvedSync.toLowerCase()}.md`);
-        fs.writeFileSync(syncPath, syncContent, "utf-8");
-        output(`Synced to ${syncPath} (${syncContent.split("\n").length} lines)`);
+      const customMemDir = getFlag("--claude-memory-dir", rest);
+      const customWorkspace = getFlag("--workspace", rest);
+      let memDir: string;
+      let syncFileName: string;
+      const sanitizedProj = core.sanitizeProject(resolvedSync);
+
+      if (customMemDir) {
+        // Confine a caller-supplied --claude-memory-dir to an allow-list of
+        // roots so a ".." or absolute path can't write outside them.
+        const resolvedCustomMemDir = path.resolve(customMemDir);
+        const allowedMemDirRoots = [
+          path.join(os.homedir(), ".claude"),
+          path.join(os.homedir(), ".agent-recall"),
+        ];
+        const isConfined = allowedMemDirRoots.some((root) => {
+          try {
+            core.assertInsideRoot(resolvedCustomMemDir, root, customMemDir);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+        if (!isConfined) {
+          throw new Error(
+            `--claude-memory-dir must resolve inside ~/.claude or ~/.agent-recall (got: ${customMemDir})`
+          );
+        }
+        memDir = resolvedCustomMemDir;
+        syncFileName = `ar_sync_${sanitizedProj.toLowerCase()}.md`;
       } else {
-        // Fallback: write to AR directory
-        const projectSyncDir = path.join(arRoot, "projects", resolvedSync);
-        core.ensureDir(projectSyncDir);
-        const syncPath = path.join(projectSyncDir, "SYNC.md");
-        fs.writeFileSync(syncPath, syncContent, "utf-8");
-        output(`Synced to ${syncPath} (${syncContent.split("\n").length} lines)`);
+        const slug = core.slugifyWorkspace(customWorkspace);
+        memDir = path.join(os.homedir(), ".claude", "projects", slug, "memory");
+        if (fs.existsSync(memDir)) {
+          syncFileName = `ar_sync_${sanitizedProj.toLowerCase()}.md`;
+        } else {
+          // Fallback: write to AR directory
+          memDir = path.join(os.homedir(), ".agent-recall", "projects", resolvedSync);
+          syncFileName = "SYNC.md";
+        }
       }
+
+      fs.mkdirSync(memDir, { recursive: true });
+      const tempName = `.ar_sync_tmp.${process.pid}.${randomBytes(4).toString("hex")}`;
+      const tempPath = path.join(memDir, tempName);
+      const syncPath = path.join(memDir, syncFileName);
+      try {
+        fs.writeFileSync(tempPath, syncContent, "utf-8");
+        fs.renameSync(tempPath, syncPath);
+      } catch (err) {
+        try { fs.unlinkSync(tempPath); } catch { /* best-effort cleanup */ }
+        throw err;
+      }
+
+      // If we are writing to the fallback dir, write a duplicate to ar_sync file as well
+      if (syncFileName === "SYNC.md") {
+        const extraSyncPath = path.join(memDir, `ar_sync_${sanitizedProj.toLowerCase()}.md`);
+        try {
+          fs.writeFileSync(extraSyncPath, syncContent, "utf-8");
+        } catch { /* non-blocking */ }
+      }
+
+      output(`Synced to ${syncPath} (${syncContent.split("\n").length} lines)`);
       break;
     }
 
